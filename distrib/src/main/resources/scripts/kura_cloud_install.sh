@@ -20,7 +20,7 @@ KURA_SYMLINK=$3
 
 [ "${STATUS}" = install ] || exit 1
 source "$(dirname -- "$(readlink -f -- "$0")")/sibling_registry.sh"
-update_sibling_registry install cloud "${BASE_DIR}" "${KURA_SYMLINK}"
+update_sibling_registry check cloud "${BASE_DIR}" "${KURA_SYMLINK}"
 
 # Mutate application configuration with the application identity, never Root.
 # A symlink in user/ must not redirect privileged writes to system files.
@@ -38,5 +38,7 @@ runuser -u kurad -- sh -eu -c '
         printf "%s\n" "kura.have.cloud.connection=true" >> "$file"
     fi
 ' sh "${BASE_DIR}/${KURA_SYMLINK}/user/kura_custom.properties"
+
+update_sibling_registry install cloud "${BASE_DIR}" "${KURA_SYMLINK}"
 
 echo "Kura cloud addon install completed."
