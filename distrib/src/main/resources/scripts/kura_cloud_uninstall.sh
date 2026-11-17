@@ -12,38 +12,31 @@
 #  YOFC IOT
 #
 
+set -euo pipefail
+
 STATUS=$1
 BASE_DIR=$2
 KURA_SYMLINK=$3
 
-SIBLING_NAME="cloud"
-REGISTRY="${BASE_DIR}/${KURA_SYMLINK}/framework/sibling-install-order"
-# Write to kura_custom.properties (under user/) rather than kura.properties
-# (under framework/). kura_custom.properties overrides kura.properties and
-# is preserved across kura-core upgrades because user/ is part of the
-# upgrade save/restore cycle.
-KURA_PROPERTIES="${BASE_DIR}/${KURA_SYMLINK}/user/kura_custom.properties"
+[ "${STATUS}" = remove ] || exit 1
+source "$(dirname -- "$(readlink -f -- "$0")")/sibling_registry.sh"
+update_sibling_registry remove cloud "${BASE_DIR}" "${KURA_SYMLINK}"
 
-echo "Uninstalling Kura Cloud addon..."
-echo "  Status: ${STATUS}"
-echo "  Base directory: ${BASE_DIR}"
-echo "  Kura symlink: ${KURA_SYMLINK}"
+# Mutate application configuration with the application identity, never Root.
+# A symlink in user/ must not redirect privileged writes to system files.
+runuser -u kurad -- sh -eu -c '
+    umask 077
+    file=$1
+    if [ -L "$file" ] || { [ -e "$file" ] && [ ! -f "$file" ]; }; then exit 1; fi
+    if [ ! -e "$file" ]; then : > "$file"; fi
+    [ "$(stat -c %h -- "$file")" = 1 ] || exit 1
+    if grep -q "^#*kura\.have\.cloud\.connection=" "$file"; then
+        sed -i "s|^#*kura\.have\.cloud\.connection=.*|kura.have.cloud.connection=false|" "$file"
+    else
+        rc=$?
+        [ "$rc" = 1 ] || exit "$rc"
+        printf "%s\n" "kura.have.cloud.connection=false" >> "$file"
+    fi
+' sh "${BASE_DIR}/${KURA_SYMLINK}/user/kura_custom.properties"
 
-# Remove this sibling from the install-order registry
-if [ -f "${REGISTRY}" ]; then
-    echo "  Removing ${SIBLING_NAME} from sibling-install-order"
-    TMP=$(mktemp 2>/dev/null || echo "${REGISTRY}.tmp.$$")
-    grep -vFx "${SIBLING_NAME}" "${REGISTRY}" > "${TMP}" 2>/dev/null || true
-    mv -f "${TMP}" "${REGISTRY}" 2>/dev/null || rm -f "${TMP}"
-else
-    echo "  sibling-install-order registry absent; skipping"
-fi
-
-# Disable Cloud Connections UI tab: flip kura.have.cloud.connection back to false.
-# Write to kura_custom.properties so the setting survives kura-core upgrades.
-echo "  Disabling cloud connection UI (kura.have.cloud.connection=false)"
-mkdir -p "$(dirname "${KURA_PROPERTIES}")" 2>/dev/null || true
-sed -i "s|^#*kura.have.cloud.connection=.*|kura.have.cloud.connection=false|" "${KURA_PROPERTIES}" 2>/dev/null \
-    || echo "kura.have.cloud.connection=false" >> "${KURA_PROPERTIES}"
-
-echo "Kura Cloud addon uninstallation completed."
+echo "Kura cloud addon uninstall completed."

@@ -12,44 +12,31 @@
 #  YOFC IOT
 #
 
+set -euo pipefail
+
 STATUS=$1
 BASE_DIR=$2
 KURA_SYMLINK=$3
 
-SIBLING_NAME="cloud"
-REGISTRY="${BASE_DIR}/${KURA_SYMLINK}/framework/sibling-install-order"
-# Write to kura_custom.properties (under user/) rather than kura.properties
-# (under framework/). kura_custom.properties overrides kura.properties and
-# is preserved across kura-core upgrades because user/ is part of the
-# upgrade save/restore cycle.
-KURA_PROPERTIES="${BASE_DIR}/${KURA_SYMLINK}/user/kura_custom.properties"
+[ "${STATUS}" = install ] || exit 1
+source "$(dirname -- "$(readlink -f -- "$0")")/sibling_registry.sh"
+update_sibling_registry install cloud "${BASE_DIR}" "${KURA_SYMLINK}"
 
-echo "Installing Kura Cloud addon..."
-echo "  Status: ${STATUS}"
-echo "  Base directory: ${BASE_DIR}"
-echo "  Kura symlink: ${KURA_SYMLINK}"
-
-# Register this sibling in the kura-core install-order registry
-if [ -f "${REGISTRY}" ]; then
-    if ! grep -qFx "${SIBLING_NAME}" "${REGISTRY}"; then
-        echo "  Registering ${SIBLING_NAME} in sibling-install-order"
-        echo "${SIBLING_NAME}" >> "${REGISTRY}"
+# Mutate application configuration with the application identity, never Root.
+# A symlink in user/ must not redirect privileged writes to system files.
+runuser -u kurad -- sh -eu -c '
+    umask 077
+    file=$1
+    if [ -L "$file" ] || { [ -e "$file" ] && [ ! -f "$file" ]; }; then exit 1; fi
+    if [ ! -e "$file" ]; then : > "$file"; fi
+    [ "$(stat -c %h -- "$file")" = 1 ] || exit 1
+    if grep -q "^#*kura\.have\.cloud\.connection=" "$file"; then
+        sed -i "s|^#*kura\.have\.cloud\.connection=.*|kura.have.cloud.connection=true|" "$file"
     else
-        echo "  ${SIBLING_NAME} already registered in sibling-install-order"
+        rc=$?
+        [ "$rc" = 1 ] || exit "$rc"
+        printf "%s\n" "kura.have.cloud.connection=true" >> "$file"
     fi
-else
-    echo "  Creating sibling-install-order registry"
-    mkdir -p "${BASE_DIR}/${KURA_SYMLINK}/framework" 2>/dev/null || true
-    echo "${SIBLING_NAME}" > "${REGISTRY}"
-    chown kurad:kurad "${REGISTRY}" 2>/dev/null || true
-    chmod 664 "${REGISTRY}" 2>/dev/null || true
-fi
+' sh "${BASE_DIR}/${KURA_SYMLINK}/user/kura_custom.properties"
 
-# Enable Cloud Connections UI tab: flip kura.have.cloud.connection to true.
-# Write to kura_custom.properties so the setting survives kura-core upgrades.
-echo "  Enabling cloud connection UI (kura.have.cloud.connection=true)"
-mkdir -p "$(dirname "${KURA_PROPERTIES}")" 2>/dev/null || true
-sed -i "s|^#*kura.have.cloud.connection=.*|kura.have.cloud.connection=true|" "${KURA_PROPERTIES}" 2>/dev/null \
-    || echo "kura.have.cloud.connection=true" >> "${KURA_PROPERTIES}"
-
-echo "Kura Cloud addon installation completed."
+echo "Kura cloud addon install completed."
