@@ -16,14 +16,9 @@ case "$1" in
         STATUS=install
         ;;
 
-    abort-remove)
-        echo "Uninstallation failed."
-        exit 1
-        ;;
-
-    abort-upgrade)
-        echo "Upgrade failed."
-        exit 1
+    abort-remove|abort-upgrade|abort-deconfigure)
+        # This addon has no prerm actions to undo. Its registration is still in place.
+        exit 0
         ;;
 
     *)
