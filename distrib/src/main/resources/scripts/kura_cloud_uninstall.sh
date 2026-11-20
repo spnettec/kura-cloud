@@ -35,6 +35,8 @@ runuser -u kurad -- sh -eu -c '
     else
         rc=$?
         [ "$rc" = 1 ] || exit "$rc"
+        # End both the last physical line and any Java properties continuation.
+        if [ -s "$file" ]; then printf "\n\n" >> "$file"; fi
         printf "%s\n" "kura.have.cloud.connection=false" >> "$file"
     fi
 ' sh "${BASE_DIR}/${KURA_SYMLINK}/user/kura_custom.properties"
