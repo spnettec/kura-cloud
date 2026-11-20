@@ -41,11 +41,5 @@ if ! bash /opt/eclipse/kura/libexec/addons/cloud/kura_cloud_install.sh "${STATUS
     exit 1
 fi
 
-if test -f /tmp/install_error; then
-    echo "Kura Cloud addon installation failed."
-    rm /tmp/install_error
-    exit 1
-fi
-
 echo "Kura Cloud addon installation completed."
 exit 0
