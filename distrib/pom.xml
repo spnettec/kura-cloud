@@ -181,6 +181,21 @@
                             </target>
                         </configuration>
                     </execution>
+                    <execution>
+                        <id>prepare-cloud-control</id>
+                        <phase>prepare-package</phase>
+                        <goals><goal>run</goal></goals>
+                        <configuration>
+                            <target>
+                                <copy todir="${project.build.directory}/cloud-control" overwrite="true">
+                                    <fileset dir="${project.basedir}/deb/control" excludes="postrm"/>
+                                </copy>
+                                <concat destfile="${project.build.directory}/cloud-control/postrm" force="true">
+                                    <filelist dir="${project.basedir}" files="deb/control/postrm,src/main/resources/scripts/kura_cloud_capability.sh"/>
+                                </concat>
+                            </target>
+                        </configuration>
+                    </execution>
                 </executions>
             </plugin>
             <plugin>
@@ -217,7 +232,7 @@
                             <deb>${basedir}/target/deb/${package.name}_${package.version}-${package.revision}_${deb.architecture}.deb</deb>
                             <snapshotExpand>true</snapshotExpand>
                             <snapshotTemplate>${package.snapshot}</snapshotTemplate>
-                            <controlDir>${project.basedir}/deb/control</controlDir>
+                            <controlDir>${project.build.directory}/cloud-control</controlDir>
                             <skipPOMs>false</skipPOMs>
                             <dataSet>
                                 <!-- Level 1: cloud.base.provider -->
@@ -325,6 +340,17 @@
                                 </data>
                                 <data>
                                     <src>${project.basedir}/src/main/resources/scripts/sibling_registry.sh</src>
+                                    <type>file</type>
+                                    <mapper>
+                                        <type>perm</type>
+                                        <prefix>/opt/eclipse/kura/libexec/addons/cloud</prefix>
+                                        <user>root</user>
+                                        <group>root</group>
+                                        <filemode>755</filemode>
+                                    </mapper>
+                                </data>
+                                <data>
+                                    <src>${project.basedir}/src/main/resources/scripts/kura_cloud_capability.sh</src>
                                     <type>file</type>
                                     <mapper>
                                         <type>perm</type>
