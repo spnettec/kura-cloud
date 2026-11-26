@@ -1,7 +1,9 @@
 Package: [[package.name]]
-Version: [[version]]-[[package.revision]]
+Version: [[package.version]]-[[package.revision]]
 Section: admin
 Priority: optional
+Pre-Depends: kura-core-osgi-api2
+Conflicts: kura-core (<< 6.0.0+api2~)
 Depends: kura-core (>= 6.0.0~), kura-core (<< 7.0.0~), util-linux
 Architecture: [[deb.architecture]]
 Maintainer: YOFC IOT <wenhaoh2001@gmail.com>
