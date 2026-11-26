@@ -26,6 +26,8 @@ import org.eclipse.kura.cloudconnection.CloudEndpoint;
 import org.eclipse.kura.cloudconnection.factory.CloudConnectionFactory;
 import org.eclipse.kura.configuration.ComponentConfiguration;
 import org.eclipse.kura.configuration.ConfigurationService;
+import org.eclipse.kura.configuration.ConfigurationRevisionService;
+import org.eclipse.kura.core.data.util.ConditionalCloudStack;
 import org.eclipse.kura.locale.LocaleContextHolder;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.InvalidSyntaxException;
@@ -208,4 +210,25 @@ public class RawMqttCloudConnectionFactory implements CloudConnectionFactory {
             throw new KuraException(KuraErrorCode.CONFIGURATION_ATTRIBUTE_INVALID, e);
         }
     }
+
+    private ConditionalCloudStack conditionalStack() throws KuraException {
+        return new ConditionalCloudStack(this.configurationService, CLOUD_SERVICE_FACTORY_PID, DATA_SERVICE_FACTORY_PID,
+                DATA_TRANSPORT_SERVICE_FACTORY_PID);
+    }
+
+    @Override
+    public Map<String, ConfigurationRevisionService.ReadView> readConfigurationForEditing(String pid) throws KuraException {
+        return conditionalStack().read(pid);
+    }
+
+    @Override
+    public Set<String> createConfigurationIfAbsent(String pid, String name, String description) throws KuraException {
+        return conditionalStack().create(pid, name, description);
+    }
+
+    @Override
+    public void deleteConfigurationIfUnchanged(String pid, Map<String, String> expectedRevisions) throws KuraException {
+        conditionalStack().delete(pid, expectedRevisions);
+    }
+
 }

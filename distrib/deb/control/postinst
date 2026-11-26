@@ -9,19 +9,16 @@
 # SPDX-License-Identifier: EPL-2.0
 #
 
+set -o pipefail
+
 case "$1" in
     configure)
         STATUS=install
         ;;
 
-    abort-remove)
-        echo "Uninstallation failed."
-        exit 1
-        ;;
-
-    abort-upgrade)
-        echo "Upgrade failed."
-        exit 1
+    abort-remove|abort-upgrade|abort-deconfigure)
+        # This addon has no prerm actions to undo. Its registration is still in place.
+        exit 0
         ;;
 
     *)
@@ -34,11 +31,8 @@ echo "Installing Kura Cloud addon..."
 export TIMESTAMP=$(date +%Y%m%d%H%M)
 export LOG=/var/log/kura_cloud_install_${TIMESTAMP}.log
 
-bash /opt/eclipse/kura/.data/kura_cloud_install.sh ${STATUS} /opt/eclipse kura 2>&1 | tee -a $LOG | systemd-cat -t Kura
-
-if test -f /tmp/install_error; then
-    echo "Kura Cloud addon installation failed."
-    rm /tmp/install_error
+if ! bash /opt/eclipse/kura/libexec/addons/cloud/kura_cloud_install.sh "${STATUS}" /opt/eclipse kura 2>&1 | tee -a "$LOG" | systemd-cat -t Kura; then
+    echo "Kura cloud addon installation failed."
     exit 1
 fi
 
