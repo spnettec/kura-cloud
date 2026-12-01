@@ -152,7 +152,7 @@ public class SparkplugDataTransportOptions {
         for (String server : uris) {
             if (server.endsWith("/") || server.isEmpty()) {
                 throw new KuraException(KuraErrorCode.INVALID_PARAMETER,
-                        key + " items cannot be empty, or end with '/', or contain a path");
+                        key + " items cannot be empty or end with '/'");
             }
 
             result.add(server);

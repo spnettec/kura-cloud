@@ -38,7 +38,7 @@ final class CloudTlsRuntimeScenario {
     private static final String SSL_FACTORY = "org.eclipse.kura.ssl.SslManagerService";
     private static final String TRANSPORT_FACTORY = "org.eclipse.kura.core.data.transport.mqtt.MqttDataTransport";
     private static final String TOPIC = "fixture/tls/roundtrip";
-    enum Case { MISSING_KEY, WRONG_TRUST, WRONG_HOSTNAME, MUTUAL_TLS, REVOCATION }
+    enum Case { MISSING_KEY, WRONG_TRUST, WRONG_HOSTNAME, HOSTNAME_CHECK_DISABLED, MUTUAL_TLS, REVOCATION }
 
     static void run(EquinoxRuntime runtime, Service configuration, Path directory, boolean sparkplug,
             boolean websocket) throws Exception {
@@ -126,18 +126,20 @@ final class CloudTlsRuntimeScenario {
             if (crl != null) { crl.awaitInitial(keys); }
             configuration.call("createFactoryConfiguration", SSL_FACTORY, sslPid,
                     Map.of("KeystoreService.target", filter(keyPid), "TruststoreKeystoreService.target", filter(keyPid),
-                            "ssl.default.protocol", "TLSv1.2", "ssl.hostname.verification", true,
+                            "ssl.default.protocol", "TLSv1.2",
+                            "ssl.hostname.verification", scenario != Case.HOSTNAME_CHECK_DISABLED,
                             "ssl.revocation.check.enabled", crl != null, "ssl.revocation.mode", "CRL_ONLY"), true);
             try (var ssl = runtime.service(SSL_FACTORY, filter(sslPid), Duration.ofSeconds(10))) {
                 assertEquals("org.eclipse.kura.core", ssl.provider().getSymbolicName());
+                boolean mismatchedHostname = scenario == Case.WRONG_HOSTNAME || scenario == Case.HOSTNAME_CHECK_DISABLED;
                 String uri = (websocket ? "wss://" : sparkplug ? "ssl://" : "mqtts://")
-                        + (scenario == Case.WRONG_HOSTNAME ? "127.0.0.1" : "localhost") + ":" + port
+                        + (mismatchedHostname ? "127.0.0.1" : "localhost") + ":" + port
                         + (websocket ? "/mqtt" : "");
                 Map<String, Object> transportOptions = sparkplug
                         ? Map.of("server.uris", uri, "client.id", "tls-client-" + scenario, "connection.timeout", 2,
-                                "SslManagerService.target", filter(sslPid))
+                                "keep.alive", 2, "SslManagerService.target", filter(sslPid))
                         : Map.of("broker-url", uri, "client-id", "tls-client-" + scenario, "timeout", 2,
-                                "SslManagerService.target", filter(sslPid), "in-flight.persistence", "memory");
+                                "keep-alive", 2, "SslManagerService.target", filter(sslPid), "in-flight.persistence", "memory");
                 configuration.call("createFactoryConfiguration", sparkplug
                                 ? "org.eclipse.kura.cloudconnection.sparkplug.mqtt.transport.SparkplugDataTransport" : TRANSPORT_FACTORY,
                         transportPid, transportOptions, true);
@@ -159,13 +161,19 @@ final class CloudTlsRuntimeScenario {
                                 return null;
                             });
                     transport.call("addDataTransportListener", observer);
-                    if (scenario != Case.MUTUAL_TLS && scenario != Case.REVOCATION) {
+                    if (scenario == Case.MISSING_KEY || scenario == Case.WRONG_TRUST || scenario == Case.WRONG_HOSTNAME) {
                         Exception failure = assertThrows(Exception.class, () -> transport.call("connect"));
                         assertEquals("org.eclipse.kura.KuraConnectException", failure.getClass().getName());
                         assertFalse((Boolean) transport.call("isConnected"));
                     } else {
                         connectAfterConfigurationSettles(transport, scenario);
                         try {
+                            if (websocket && scenario == Case.MUTUAL_TLS) {
+                                // Cross three configured keepalive intervals without MQTT application traffic.
+                                Thread.sleep(Duration.ofSeconds(7));
+                                assertNull(connectionLost.get(), "WebSocket disconnected during the idle period");
+                                assertTrue((Boolean) transport.call("isConnected"));
+                            }
                             byte[] body = ("真实文件密钥库双向 TLS:" + sparkplug + ":" + scenario)
                                     .getBytes(StandardCharsets.UTF_8);
                             Object sent = transport.call("publish", TOPIC, body, 1, false);

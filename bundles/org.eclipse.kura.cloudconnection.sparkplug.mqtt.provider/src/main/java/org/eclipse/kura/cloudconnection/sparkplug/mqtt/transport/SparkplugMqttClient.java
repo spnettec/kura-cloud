@@ -28,6 +28,7 @@ import org.eclipse.kura.KuraConnectException;
 import org.eclipse.kura.cloudconnection.sparkplug.mqtt.message.SparkplugPayloads;
 import org.eclipse.kura.cloudconnection.sparkplug.mqtt.message.SparkplugTopics;
 import org.eclipse.kura.cloudconnection.sparkplug.mqtt.utils.InvocationUtils;
+import org.eclipse.kura.core.data.util.MqttSocketFactory;
 import org.eclipse.kura.data.transport.listener.DataTransportListener;
 import org.eclipse.kura.ssl.SslManagerService;
 import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken;
@@ -209,12 +210,15 @@ public class SparkplugMqttClient {
         }
 
         private void setSocketFactory(String server) throws GeneralSecurityException, IOException {
-            if (server.startsWith("ssl")) {
-                SparkplugMqttClient.this.options
-                        .setSocketFactory(SparkplugMqttClient.this.sslManagerService.getSSLSocketFactory());
-            } else {
-                SparkplugMqttClient.this.options.setSocketFactory(SocketFactory.getDefault());
+            SocketFactory factory = SocketFactory.getDefault();
+            if (server.startsWith("ssl://") || server.startsWith("wss://")) {
+                SslManagerService ssl = SparkplugMqttClient.this.sslManagerService;
+                if (ssl == null) {
+                    throw new GeneralSecurityException("Sparkplug requires an SSL manager for a TLS broker");
+                }
+                factory = ssl.getSSLSocketFactory();
             }
+            MqttSocketFactory.configure(SparkplugMqttClient.this.options, factory);
         }
 
     }
