@@ -6,11 +6,14 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.math.BigInteger;
 import java.security.KeyPair;
 import java.security.KeyStore;
 import java.security.cert.Certificate;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.Date;
 import java.util.ConcurrentModificationException;
 import java.util.List;
 import java.util.Map;
@@ -20,6 +23,12 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 import org.bouncycastle.asn1.x500.X500Name;
+import org.bouncycastle.asn1.x509.Extension;
+import org.bouncycastle.asn1.x509.GeneralName;
+import org.bouncycastle.asn1.x509.GeneralNames;
+import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
+import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 import org.eclipse.kura.core.testutil.pki.TestCA;
 import org.eclipse.kura.core.testutil.pki.TestCA.CertificateCreationOptions;
 import org.eclipse.kura.testing.osgi.EquinoxRuntime;
@@ -41,11 +50,25 @@ final class CloudTlsRuntimeScenario {
     enum Case { MISSING_KEY, WRONG_TRUST, WRONG_HOSTNAME, HOSTNAME_CHECK_DISABLED, MUTUAL_TLS, REVOCATION }
 
     static void run(EquinoxRuntime runtime, Service configuration, Path directory, boolean sparkplug,
-            boolean websocket) throws Exception {
-        TestCA brokerCA = new TestCA(CertificateCreationOptions.builder(new X500Name("CN=runtime broker CA")).build());
+            boolean websocket, boolean ipv6) throws Exception {
+        if (ipv6) {
+            runCases(runtime, configuration, directory, sparkplug, websocket, true, List.of(Case.MUTUAL_TLS));
+            runCases(runtime, configuration, directory, sparkplug, websocket, true, List.of(Case.WRONG_HOSTNAME));
+            return;
+        }
+        runCases(runtime, configuration, directory, sparkplug, websocket, false, List.of(Case.values()));
+    }
+
+    private static void runCases(EquinoxRuntime runtime, Service configuration, Path directory, boolean sparkplug,
+            boolean websocket, boolean ipv6, List<Case> cases) throws Exception {
+        var issuer = CertificateCreationOptions.builder(new X500Name("CN=runtime broker CA")).build();
+        KeyPair issuerKey = TestCA.generateKeyPair();
+        TestCA brokerCA = new TestCA(issuer, issuerKey);
         KeyPair serverKey = TestCA.generateKeyPair();
-        X509Certificate serverCertificate = brokerCA.createAndSignCertificate(
-                CertificateCreationOptions.builder(new X500Name("CN=localhost")).build(), serverKey);
+        X509Certificate serverCertificate = ipv6
+                ? ipv6ServerCertificate(brokerCA, issuerKey, serverKey, cases.contains(Case.MUTUAL_TLS))
+                : brokerCA.createAndSignCertificate(
+                        CertificateCreationOptions.builder(new X500Name("CN=localhost")).build(), serverKey);
         TestCA clientCA = new TestCA(CertificateCreationOptions.builder(new X500Name("CN=runtime client CA")).build());
         KeyPair clientKey = TestCA.generateKeyPair();
         X509Certificate clientCertificate = clientCA.createAndSignCertificate(
@@ -54,7 +77,7 @@ final class CloudTlsRuntimeScenario {
                 .sslProvider(SslProvider.JDK).trustManager(clientCA.getCertificate()).build();
         Server broker = new Server();
         Properties options = new Properties();
-        options.setProperty("host", "127.0.0.1");
+        options.setProperty("host", ipv6 ? "::1" : "127.0.0.1");
         options.setProperty("port", "0");
         options.setProperty("ssl_port", "0");
         if (websocket) { options.setProperty("secure_websocket_port", "0"); }
@@ -71,7 +94,9 @@ final class CloudTlsRuntimeScenario {
             int secureWebsocketPort = websocket ? awaitSecureWebsocketPort(broker) : -1;
             LinkedBlockingQueue<MqttMessage> messages = new LinkedBlockingQueue<>();
             LinkedBlockingQueue<MqttMessage> deaths = new LinkedBlockingQueue<>();
-            try (MqttClient observer = new MqttClient("tcp://127.0.0.1:" + broker.getPort(), "tls-observer", new MemoryPersistence())) {
+            String brokerAddress = ipv6 ? "[::1]" : "127.0.0.1";
+            try (MqttClient observer = new MqttClient("tcp://" + brokerAddress + ":" + broker.getPort(),
+                    "tls-observer", new MemoryPersistence())) {
                 observer.setCallback(new MqttCallback() {
                     public void connectionLost(Throwable cause) { }
                     public void deliveryComplete(IMqttDeliveryToken token) { }
@@ -83,7 +108,7 @@ final class CloudTlsRuntimeScenario {
                 observer.subscribe(TOPIC, 1);
                 if (sparkplug) { observer.subscribe("spBv1.0/group/NDEATH/node", 1); }
                 try {
-                    for (Case scenario : Case.values()) {
+                    for (Case scenario : cases) {
                         Path file = directory.resolve(scenario.name() + ".jks");
                         KeyStore keys = KeyStore.getInstance("JKS");
                         keys.load(null, null);
@@ -98,7 +123,7 @@ final class CloudTlsRuntimeScenario {
                                 ? new RuntimeCrlFeed(runtime, brokerCA, serverCertificate, "fixture.tls.keys." + scenario) : null) {
                             verify(runtime, configuration, file, scenario,
                                     websocket ? secureWebsocketPort : broker.getSslPort(), messages, deaths,
-                                    sparkplug, websocket, crl);
+                                    sparkplug, websocket, ipv6, crl);
                         }
                     }
                 } finally { observer.disconnect(); }
@@ -106,9 +131,22 @@ final class CloudTlsRuntimeScenario {
         } finally { broker.stopServer(); }
     }
 
+    private static X509Certificate ipv6ServerCertificate(TestCA ca, KeyPair issuer, KeyPair server, boolean matching)
+            throws Exception {
+        Instant now = Instant.now();
+        var builder = new JcaX509v3CertificateBuilder(ca.getCertificate(), BigInteger.valueOf(100),
+                Date.from(now.minusSeconds(60)), Date.from(now.plusSeconds(3600)), new X500Name("CN=localhost"),
+                server.getPublic());
+        var san = matching ? new GeneralName(GeneralName.iPAddress, "::1")
+                : new GeneralName(GeneralName.dNSName, "localhost");
+        builder.addExtension(Extension.subjectAlternativeName, false, new GeneralNames(san));
+        return new JcaX509CertificateConverter().getCertificate(
+                builder.build(new JcaContentSignerBuilder("SHA256withRSA").build(issuer.getPrivate())));
+    }
+
     private static void verify(EquinoxRuntime runtime, Service configuration, Path file, Case scenario, int port,
             LinkedBlockingQueue<MqttMessage> messages, LinkedBlockingQueue<MqttMessage> deaths,
-            boolean sparkplug, boolean websocket, RuntimeCrlFeed crl) throws Exception {
+            boolean sparkplug, boolean websocket, boolean ipv6, RuntimeCrlFeed crl) throws Exception {
         String keyPid = "fixture.tls.keys." + scenario;
         String sslPid = "fixture.tls.ssl." + scenario;
         String transportPid = "fixture.tls.transport." + scenario;
@@ -132,8 +170,9 @@ final class CloudTlsRuntimeScenario {
             try (var ssl = runtime.service(SSL_FACTORY, filter(sslPid), Duration.ofSeconds(10))) {
                 assertEquals("org.eclipse.kura.core", ssl.provider().getSymbolicName());
                 boolean mismatchedHostname = scenario == Case.WRONG_HOSTNAME || scenario == Case.HOSTNAME_CHECK_DISABLED;
+                String endpointHost = ipv6 ? "[::1]" : mismatchedHostname ? "127.0.0.1" : "localhost";
                 String uri = (websocket ? "wss://" : sparkplug ? "ssl://" : "mqtts://")
-                        + (mismatchedHostname ? "127.0.0.1" : "localhost") + ":" + port
+                        + endpointHost + ":" + port
                         + (websocket ? "/mqtt" : "");
                 Map<String, Object> transportOptions = sparkplug
                         ? Map.of("server.uris", uri, "client.id", "tls-client-" + scenario, "connection.timeout", 2,
@@ -165,6 +204,12 @@ final class CloudTlsRuntimeScenario {
                         Exception failure = assertThrows(Exception.class, () -> transport.call("connect"));
                         assertEquals("org.eclipse.kura.KuraConnectException", failure.getClass().getName());
                         assertFalse((Boolean) transport.call("isConnected"));
+                        if (ipv6) {
+                            assertTrue(java.util.stream.Stream.iterate((Throwable) failure, java.util.Objects::nonNull,
+                                    Throwable::getCause).map(Throwable::getMessage).filter(java.util.Objects::nonNull)
+                                    .anyMatch(message -> message.contains("No subject alternative")),
+                                    "IPv6 DNS-only certificate must fail IP SAN validation");
+                        }
                     } else {
                         connectAfterConfigurationSettles(transport, scenario);
                         try {

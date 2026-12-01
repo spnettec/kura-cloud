@@ -110,9 +110,9 @@
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>org.eclipse.paho</groupId>
+            <groupId>p2.osgi.bundle</groupId>
             <artifactId>org.eclipse.paho.client.mqttv3</artifactId>
-            <version>1.2.5</version>
+            <version>1.2.5-yofc.1</version>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -589,9 +589,9 @@
                                     <destFileName>org.eclipse.kura.xml.marshaller.unmarshaller.provider.jar</destFileName>
                                 </artifactItem>
                                 <artifactItem>
-                                    <groupId>org.eclipse.paho</groupId>
+                                    <groupId>p2.osgi.bundle</groupId>
                                     <artifactId>org.eclipse.paho.client.mqttv3</artifactId>
-                                    <version>1.2.5</version>
+                                    <version>1.2.5-yofc.1</version>
                                     <destFileName>org.eclipse.paho.client.mqttv3.jar</destFileName>
                                 </artifactItem>
                                 <artifactItem>

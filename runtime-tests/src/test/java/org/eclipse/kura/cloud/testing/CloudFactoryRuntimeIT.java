@@ -74,10 +74,10 @@ class CloudFactoryRuntimeIT {
         }
     }
 
-    enum Scenario { STACK, PUBLISHER, MQTT_JSON, MQTT_PROTOBUF, MQTT_TAMPER, CORE_PROTOCOL, SPARKPLUG, DURABILITY, REST, REST_EARLY, TLS, WSS, SPARKPLUG_TLS, SPARKPLUG_WSS }
+    enum Scenario { STACK, PUBLISHER, MQTT_JSON, MQTT_PROTOBUF, MQTT_TAMPER, CORE_PROTOCOL, SPARKPLUG, DURABILITY, REST, REST_EARLY, TLS, WSS, SPARKPLUG_TLS, SPARKPLUG_WSS, IPV6_TLS, IPV6_WSS, IPV6_SPARKPLUG_TLS, IPV6_SPARKPLUG_WSS }
 
     @ParameterizedTest(name = "real factory scenario: {0}")
-    @EnumSource(value = Scenario.class, names = { "CORE_PROTOCOL", "SPARKPLUG", "DURABILITY", "REST", "REST_EARLY", "TLS", "WSS", "SPARKPLUG_TLS", "SPARKPLUG_WSS" }, mode = EnumSource.Mode.EXCLUDE)
+    @EnumSource(value = Scenario.class, names = { "CORE_PROTOCOL", "SPARKPLUG", "DURABILITY", "REST", "REST_EARLY", "TLS", "WSS", "SPARKPLUG_TLS", "SPARKPLUG_WSS", "IPV6_TLS", "IPV6_WSS", "IPV6_SPARKPLUG_TLS", "IPV6_SPARKPLUG_WSS" }, mode = EnumSource.Mode.EXCLUDE)
     void serviceExistsThroughRealFactory(Scenario scenario, EquinoxRuntime runtime) throws Exception {
         verifyFactoryScenario(scenario, runtime);
     }
@@ -125,6 +125,12 @@ class CloudFactoryRuntimeIT {
     @Test
     void sparkplugWssFilesystemPipeline(EquinoxRuntime runtime) throws Exception {
         verifyFactoryScenario(Scenario.SPARKPLUG_WSS, runtime);
+    }
+
+    @ParameterizedTest(name = "TLS IPv6 literal: {0}")
+    @EnumSource(value = Scenario.class, names = { "IPV6_TLS", "IPV6_WSS", "IPV6_SPARKPLUG_TLS", "IPV6_SPARKPLUG_WSS" })
+    void ipv6TlsFilesystemPipeline(Scenario scenario, EquinoxRuntime runtime) throws Exception {
+        verifyFactoryScenario(scenario, runtime);
     }
 
     private void verifyFactoryScenario(Scenario scenario, EquinoxRuntime runtime) throws Exception {
@@ -202,11 +208,21 @@ class CloudFactoryRuntimeIT {
                 assertEquals(900, defaultProperties.get("db.checkpoint.interval.seconds"));
                 assertEquals(15, defaultProperties.get("db.defrag.interval.minutes"));
                 assertEquals(10, defaultProperties.get("db.connection.pool.max.size"));
-                if (scenario == Scenario.TLS || scenario == Scenario.WSS
+                boolean ipv6 = switch (scenario) {
+                    case IPV6_TLS, IPV6_WSS, IPV6_SPARKPLUG_TLS, IPV6_SPARKPLUG_WSS -> true;
+                    default -> false;
+                };
+                if (ipv6 || scenario == Scenario.TLS || scenario == Scenario.WSS
                         || scenario == Scenario.SPARKPLUG_TLS || scenario == Scenario.SPARKPLUG_WSS) {
-                    CloudTlsRuntimeScenario.run(runtime, configuration, data,
-                            scenario == Scenario.SPARKPLUG_TLS || scenario == Scenario.SPARKPLUG_WSS,
-                            scenario == Scenario.WSS || scenario == Scenario.SPARKPLUG_WSS);
+                    boolean sparkplug = switch (scenario) {
+                        case SPARKPLUG_TLS, SPARKPLUG_WSS, IPV6_SPARKPLUG_TLS, IPV6_SPARKPLUG_WSS -> true;
+                        default -> false;
+                    };
+                    boolean websocket = switch (scenario) {
+                        case WSS, SPARKPLUG_WSS, IPV6_WSS, IPV6_SPARKPLUG_WSS -> true;
+                        default -> false;
+                    };
+                    CloudTlsRuntimeScenario.run(runtime, configuration, data, sparkplug, websocket, ipv6);
                     configuration.call("deleteFactoryConfiguration", DATABASE_PID, true);
                     return;
                 }
