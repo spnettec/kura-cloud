@@ -88,6 +88,7 @@ public class MessageHandlerCallable implements Callable<Void> {
         Map<String, String> connectionProperties = this.cloudService.getInfo();
         Map<String, String> contextProperties = new HashMap<>();
         contextProperties.put(NOTIFICATION_PUBLISHER_PID.name(), notificationPublisherPid);
+        contextProperties.put(CloudServiceImpl.NOTIFICATION_PUBLISHER_ENDPOINT, this.cloudService.getOwnPid());
         contextProperties.put(TENANT_ID.name(), connectionProperties.get("Account"));
         contextProperties.put(DEVICE_ID.name(), connectionProperties.get("Client ID"));
 

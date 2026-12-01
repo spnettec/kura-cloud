@@ -123,6 +123,7 @@ public class CloudServiceImpl
     private static final String CONNECTION_EVENT_PID_PROPERTY_KEY = "cloud.service.pid";
     private static final String SETUP_CLOUD_SERVICE_CONNECTION_ERROR_MESSAGE = "Cannot setup cloud service connection";
     private static final String NOTIFICATION_PUBLISHER_PID = "org.eclipse.kura.cloud.publisher.CloudNotificationPublisher";
+    static final String NOTIFICATION_PUBLISHER_ENDPOINT = "notification.publisher.endpoint";
     private static final String KURA_PAYLOAD = "KuraPayload";
     static final String EVENT_TOPIC_DEPLOYMENT_ADMIN_INSTALL = "org/osgi/service/deployment/INSTALL";
     static final String EVENT_TOPIC_DEPLOYMENT_ADMIN_UNINSTALL = "org/osgi/service/deployment/UNINSTALL";
@@ -353,6 +354,7 @@ public class CloudServiceImpl
         Dictionary<String, Object> notificationPublisherProps = new Hashtable<>();
         notificationPublisherProps.put(KURA_SERVICE_PID, NOTIFICATION_PUBLISHER_PID);
         notificationPublisherProps.put(SERVICE_PID, NOTIFICATION_PUBLISHER_PID);
+        notificationPublisherProps.put(NOTIFICATION_PUBLISHER_ENDPOINT, this.ownPid);
         this.notificationPublisherRegistration = this.ctx.getBundleContext().registerService(
                 CloudNotificationPublisher.class.getName(), this.notificationPublisher, notificationPublisherProps);
 

@@ -17,7 +17,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.same;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.Dictionary;
@@ -25,6 +29,7 @@ import java.util.Hashtable;
 import java.util.Map;
 
 import org.eclipse.kura.cloud.CloudClient;
+import org.eclipse.kura.cloudconnection.publisher.CloudNotificationPublisher;
 import org.eclipse.kura.cloudconnection.request.RequestHandler;
 import org.eclipse.kura.configuration.ConfigurationService;
 import org.eclipse.kura.data.DataService;
@@ -83,6 +88,15 @@ class CloudServiceImplTest {
     void testGetCloudApplicationIdentifiersOneRequestHandler() {
         cloudService.registerRequestHandler("testAPP", mock(RequestHandler.class));
         assertArrayEquals(new String[] {"testAPP"}, cloudService.getCloudApplicationIdentifiers());
+    }
+
+    @Test
+    void notificationPublisherRegistrationContainsTheConfiguredEndpoint() {
+        verify(context.getBundleContext()).registerService(
+                eq(CloudNotificationPublisher.class.getName()),
+                same(cloudService.getNotificationPublisher()),
+                argThat(properties -> "test.cloud".equals(properties.get("notification.publisher.endpoint"))
+                        && cloudService.getNotificationPublisherPid().equals(properties.get("kura.service.pid"))));
     }
 
     @Test
