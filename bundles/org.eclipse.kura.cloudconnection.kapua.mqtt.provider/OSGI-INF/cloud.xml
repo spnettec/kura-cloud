@@ -24,6 +24,7 @@
       <provide interface="org.eclipse.kura.cloudconnection.CloudConnectionManager"/>
       <provide interface="org.eclipse.kura.cloudconnection.CloudEndpoint"/>
    </service>
+   <property name="cloud.endpoint.kapua.passive.subscriptions" type="Boolean" value="true"/>
    <reference name="DataService" 
               interface="org.eclipse.kura.data.DataService" 
               policy="static" 

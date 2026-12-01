@@ -153,6 +153,10 @@ public class CloudServiceImpl
     private final Set<CloudPublisherDeliveryListener> registeredCloudPublisherDeliveryListeners;
     private final Set<CloudDeliveryListener> registeredCloudDeliveryListeners;
     private final Map<CloudSubscriptionRecord, List<CloudSubscriberListener>> registeredSubscribers;
+    private final Map<CloudSubscriberListener, PassiveSubscriber> passiveSubscribers = new ConcurrentHashMap<>();
+
+    private record PassiveSubscriber(String appId, boolean control) {
+    }
 
     // package visibility for LyfeCyclePayloadBuilder
     String imei;
@@ -499,6 +503,8 @@ public class CloudServiceImpl
         for (Entry<String, RequestHandler> entry : this.registeredRequestHandlers.entrySet()) {
             appIds.add(entry.getKey());
         }
+        this.passiveSubscribers.values().stream().map(PassiveSubscriber::appId).distinct().sorted()
+                .filter(appId -> !appIds.contains(appId)).forEach(appIds::add);
         return appIds.toArray(new String[0]);
     }
 
@@ -671,15 +677,7 @@ public class CloudServiceImpl
                 .forEach(cloudClient -> cloudClient.onControlMessageArrived(kuraTopic.getDeviceId(),
                         kuraTopic.getApplicationTopic(), kuraPayload, qos, retained));
 
-        Map<String, Object> properties = new HashMap<>();
-        properties.put("deviceId", kuraTopic.getDeviceId());
-        properties.put("appTopic", kuraTopic.getApplicationTopic());
-
-        KuraMessage receivedMessage = new KuraMessage(kuraPayload, properties);
-
-        this.registeredSubscribers.entrySet().stream()
-                .filter(cloudSubscriberEntry -> cloudSubscriberEntry.getKey().matches(kuraTopic.getFullTopic()))
-                .forEach(e -> dispatchMessage(receivedMessage, e.getValue()));
+        dispatchToSubscribers(qos, retained, kuraTopic, kuraPayload, true);
     }
 
     private void dispatchDataMessage(int qos, boolean retained, KuraTopicImpl kuraTopic, KuraPayload kuraPayload) {
@@ -688,24 +686,34 @@ public class CloudServiceImpl
                 .forEach(cloudClient -> cloudClient.onMessageArrived(kuraTopic.getDeviceId(),
                         kuraTopic.getApplicationTopic(), kuraPayload, qos, retained));
 
+        dispatchToSubscribers(qos, retained, kuraTopic, kuraPayload, false);
+    }
+
+    private void dispatchToSubscribers(int qos, boolean retained, KuraTopicImpl kuraTopic, KuraPayload kuraPayload,
+            boolean control) {
         Map<String, Object> properties = new HashMap<>();
         properties.put("deviceId", kuraTopic.getDeviceId());
         properties.put("appTopic", kuraTopic.getApplicationTopic());
+        properties.put(QOS.name(), qos);
+        properties.put(RETAIN.name(), retained);
 
         KuraMessage receivedMessage = new KuraMessage(kuraPayload, properties);
 
         this.registeredSubscribers.entrySet().stream()
-                .filter(cloudSubscriberEntry -> cloudSubscriberEntry.getKey().matches(kuraTopic.getFullTopic()))
-                .forEach(e -> dispatchMessage(receivedMessage, e.getValue()));
+                .filter(entry -> entry.getKey().matches(kuraTopic.getFullTopic()))
+                .forEach(entry -> entry.getValue().forEach(listener -> dispatchMessage(receivedMessage, listener)));
+        this.passiveSubscribers.forEach((listener, subscription) -> {
+            if (subscription.control() == control && subscription.appId().equals(kuraTopic.getApplicationId())) {
+                dispatchMessage(receivedMessage, listener);
+            }
+        });
     }
 
-    private static void dispatchMessage(final KuraMessage message, final List<CloudSubscriberListener> listeners) {
-        for (final CloudSubscriberListener listener : listeners) {
-            try {
-                listener.onMessageArrived(message);
-            } catch (final Exception e) {
-                logger.warn("unhandled exception in CloudSubscriberListener", e);
-            }
+    private static void dispatchMessage(final KuraMessage message, final CloudSubscriberListener listener) {
+        try {
+            listener.onMessageArrived(message);
+        } catch (final Exception e) {
+            logger.warn("unhandled exception in CloudSubscriberListener", e);
         }
     }
 
@@ -1074,10 +1082,20 @@ public class CloudServiceImpl
     @Override
     public void registerSubscriber(Map<String, Object> subscriptionProperties, CloudSubscriberListener subscriber) {
         String appId = (String) subscriptionProperties.get(APP_ID.name());
+        boolean isControl = (Boolean) subscriptionProperties.get(CONTROL.name());
+        if (Boolean.TRUE.equals(subscriptionProperties.get("KAPUA_PASSIVE"))) {
+            // Observe deliveries for this app without changing broker subscriptions.
+            if (appId != null) {
+                PassiveSubscriber passive = new PassiveSubscriber(appId, isControl);
+                if (!passive.equals(this.passiveSubscribers.put(subscriber, passive)) && isConnected()) {
+                    publishAppCertificate();
+                }
+            }
+            return;
+        }
+
         String appTopic = (String) subscriptionProperties.get(APP_TOPIC.name());
         int qos = (Integer) subscriptionProperties.get(QOS.name());
-        boolean isControl = (Boolean) subscriptionProperties.get(CONTROL.name());
-
         if (isNull(appId) || isNull(appTopic)) {
             return;
         }
@@ -1105,6 +1123,9 @@ public class CloudServiceImpl
 
     @Override
     public void unregisterSubscriber(CloudSubscriberListener subscriber) {
+        if (this.passiveSubscribers.remove(subscriber) != null && isConnected()) {
+            publishAppCertificate();
+        }
 
         final List<CloudSubscriptionRecord> toUnsubscribe = new ArrayList<>();
 

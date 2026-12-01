@@ -48,7 +48,7 @@
             cardinality="0"
             required="true"
             default="org.eclipse.kura.cloud.CloudService-2"
-            description="The PID of the CloudService used by the first CloudClient, e.g. org.eclipse.kura.cloud.CloudService-2.">
+            description="The PID of the CloudService used by the second CloudClient, e.g. org.eclipse.kura.cloud.CloudService-2.">
         </AD>
         
         <AD id="first.cloud.client.app.id"
