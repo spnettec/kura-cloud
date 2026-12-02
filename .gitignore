@@ -5,3 +5,4 @@ lib/
 .project
 .settings/
 .polyglot.*
+.DS_Store
