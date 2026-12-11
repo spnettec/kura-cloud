@@ -125,10 +125,11 @@ class SparkplugInterruptedReconnectTest extends SparkplugIntegrationTest {
         return (SparkplugMqttClient) field.get(this.transport);
     }
 
+    @SuppressWarnings("unchecked")
     private static MqttAsyncClient networkClient(SparkplugMqttClient session) throws Exception {
         Field field = SparkplugMqttClient.class.getDeclaredField("client");
         field.setAccessible(true);
-        return (MqttAsyncClient) field.get(session);
+        return ((java.util.concurrent.atomic.AtomicReference<MqttAsyncClient>) field.get(session)).get();
     }
 
     private static void setField(SparkplugMqttClient session, String name, Object value) throws Exception {
